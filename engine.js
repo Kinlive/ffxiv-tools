@@ -225,7 +225,10 @@
     });
 
     // 建議直接買的東西，如果手上剩下的材料讓自己做變得更省，就改成自己做，不夠做滿的部分仍然用買的。
-    // 水晶類每個配方都要用：手上夠用就當作可以拿來做，讓給這一項後，其他地方不足的再補買。
+    // 水晶類每個配方都要用：其他材料都在手上、只差水晶被別項用掉時，讓給這一項，別項不足的再補買；其餘情況照價計算。
+    const spend = (c) => (c.items === 0 && c.lack === 0 ? 0 : c.items + c.shards);
+    const plus = (a, b) => ({ items: a.items + b.items, shards: a.shards + b.shards, lack: a.lack + b.lack });
+    const NONE = { items: 0, shards: 0, lack: 0 };
     const isCrystal = (id) => id >= 2 && id <= 19;
     const shards = Object.assign({}, owned);
     const attempt = (id, times) => {
@@ -239,26 +242,26 @@
           const free = Math.min(hand[child] || 0, qty);
           hand[child] = (hand[child] || 0) - free;
           entry.buy = rest;
-          return Math.max(0, qty - Math.max(free, have)) * (x.unit || 0);
+          return { items: 0, shards: rest * (x.unit || 0), lack: qty - free };
         }
-        if (!rest) return 0;
+        if (!rest) return NONE;
         const buyCost = x.unit === null ? Infinity : x.unit * rest;
         if (r) {
           const saved = [pool, hand, log];
           pool = Object.assign({}, pool); hand = Object.assign({}, hand); log = log.slice();
           const t = Math.ceil(rest / r[1]);
-          let sum = 0;
-          for (let i = 0; i < r[2].length; i += 2) sum += take(r[2][i], r[2][i + 1] * t, child);
-          if (x.prefer === 'make' || sum < buyCost) { entry.make = rest; entry.t = t; return sum; }
+          let sum = NONE;
+          for (let i = 0; i < r[2].length; i += 2) sum = plus(sum, take(r[2][i], r[2][i + 1] * t, child));
+          if (x.prefer === 'make' || spend(sum) < buyCost) { entry.make = rest; entry.t = t; return sum; }
           [pool, hand, log] = saved;
         }
         entry.buy = rest;
-        return buyCost;
+        return { items: buyCost, shards: 0, lack: 0 };
       };
       const ing = recipes[id][2], made = Math.min(nodes[id].buy, times * recipes[id][1]);
-      let cost = 0;
-      for (let i = 0; i < ing.length; i += 2) cost += take(ing[i], ing[i + 1] * times, id);
-      return { pool, hand, log, made, gain: nodes[id].unit * made - cost };
+      let sum = NONE;
+      for (let i = 0; i < ing.length; i += 2) sum = plus(sum, take(ing[i], ing[i + 1] * times, id));
+      return { pool, hand, log, made, gain: nodes[id].unit * made - spend(sum) };
     };
     order.forEach((id) => {
       const x = nodes[id];
