@@ -90,3 +90,7 @@ dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:rgba
 .cmat.done .name{opacity:.55}.chip.gather{background:var(--line);margin-left:4px;color:var(--ink)}.chip+.chip{display:inline-block}
 input[type=number]{appearance:textfield;-moz-appearance:textfield}input::-webkit-inner-spin-button{display:none}
 .r-tools button{white-space:nowrap}
+.mode-line{display:flex;align-items:center;gap:10px;margin-bottom:10px;font-size:14px;color:var(--muted)}.mode-line>span{white-space:nowrap}.mode-line button{color:var(--ink)}
+.ready-box{margin:0 0 12px;border-color:var(--c2)}.rmat{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 12px;border-top:1px solid var(--line)}.rmat button{white-space:nowrap}
+.chip.ready{background:var(--craft);margin-left:4px}
+#h-sub{margin-bottom:10px}

@@ -180,6 +180,100 @@
     return { product: stages[0] || [], semi: stages[1] || [], base: stages[2] || [], buy: run(20, true), cost };
   }
 
-  root.Engine = { summarize, closure, costs, bestRecipe, compute, submarine, CATEGORY };
+  // 一份清單只算一次：每種材料只有一組總需求 gross、已有 have、自己做 make、要買 buy，各分頁都看同一份結果。
+  // tops: [{ id, n, ing, amount }] 是一定要做的成品；owned: { id: 已有 }；all 為 true 時能做的都自己做，否則比較便宜才做。
+  function plan(db, tops, owned, market, all) {
+    const ids = closure(db, tops.flatMap((t) => t.ing.filter((_, i) => i % 2 === 0)));
+    const cost = costs(db, ids, market);
+    const recipes = {}, order = [], state = {};
+    // 由上往下的順序：用到某材料的東西都排在它前面，這樣輪到它時總需求已經加總完。
+    const visit = (id) => {
+      state[id] = 1;
+      const r = bestRecipe(db, id, cost);
+      const loops = r && r[2].some((c, i) => i % 2 === 0 && state[c] === 1);
+      if (r && !loops) {
+        recipes[id] = r;
+        for (let i = 0; i < r[2].length; i += 2) if (!state[r[2][i]]) visit(r[2][i]);
+      }
+      state[id] = 2; order.push(id);
+    };
+    tops.forEach((t) => { for (let i = 0; i < t.ing.length; i += 2) if (!state[t.ing[i]]) visit(t.ing[i]); });
+    order.reverse();
+    const direct = new Set(tops.flatMap((t) => (t.n > 0 ? t.ing.filter((_, i) => i % 2 === 0) : [])));
+    const nodes = {};
+    order.forEach((id) => {
+      const c = cost[id];
+      nodes[id] = { id, name: db.items[id] || String(id), gross: 0, have: 0, make: 0, buy: 0, times: 0, ready: 0, readyTimes: 0, uses: {},
+        unit: c.cost, source: c.source, world: c.source === '市場' && market[id] ? market[id].world : '', recipe: recipes[id] || null,
+        direct: direct.has(id), prefer: recipes[id] && (all || c.source === '自製' || c.cost === null) ? 'make' : 'buy' };
+    });
+    const use = (child, qty, by) => { nodes[child].gross += qty; nodes[child].uses[by] = (nodes[child].uses[by] || 0) + qty; };
+    const each = (ing, times, fn) => { for (let i = 0; i < ing.length; i += 2) fn(ing[i], ing[i + 1] * times); };
+
+    const makers = tops.map((t) => ({ top: true, id: t.id, name: db.items[t.id] || String(t.id), n: t.n, make: t.n, times: Math.ceil(t.n / t.amount), ing: t.ing, amount: t.amount, ready: 0, readyTimes: 0 }));
+    makers.forEach((m) => each(m.ing, m.times, (c, q) => use(c, q, m.id)));
+    const left = Object.assign({}, owned);
+    order.forEach((id) => {
+      const x = nodes[id];
+      x.have = Math.min(left[id] || 0, x.gross);
+      left[id] = (left[id] || 0) - x.have;
+      const short = x.gross - x.have;
+      if (!short) return;
+      if (x.prefer === 'buy') { x.buy = short; return; }
+      x.make = short; x.times = Math.ceil(short / x.recipe[1]);
+      each(x.recipe[2], x.times, (c, q) => use(c, q, id));
+    });
+
+    // 建議直接買的東西，如果剩下的已有材料夠做，就改成自己做；不夠做滿的部分仍然用買的。
+    const attempt = (id, times) => {
+      const pool = Object.assign({}, left), log = [];
+      const take = (child, qty, by) => {
+        const have = Math.min(pool[child] || 0, qty), rest = qty - have, r = recipes[child];
+        pool[child] = (pool[child] || 0) - have;
+        if (rest && !r) return false;
+        const t = rest ? Math.ceil(rest / r[1]) : 0;
+        log.push({ child, qty, have, rest, t, by });
+        for (let i = 0; t && i < r[2].length; i += 2) if (!take(r[2][i], r[2][i + 1] * t, child)) return false;
+        return true;
+      };
+      const ing = recipes[id][2];
+      for (let i = 0; i < ing.length; i += 2) if (!take(ing[i], ing[i + 1] * times, id)) return null;
+      return { pool, log };
+    };
+    order.forEach((id) => {
+      const x = nodes[id];
+      if (!x.buy || !x.recipe) return;
+      let lo = 0, hi = Math.ceil(x.buy / x.recipe[1]), best = null;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2), got = attempt(id, mid);
+        if (got) { lo = mid; best = got; } else hi = mid - 1;
+      }
+      if (!best) return;
+      const made = Math.min(x.buy, lo * x.recipe[1]);
+      x.buy -= made; x.make += made; x.times += lo;
+      Object.assign(left, best.pool);
+      best.log.forEach(({ child, qty, have, rest, t, by }) => {
+        use(child, qty, by);
+        nodes[child].have += have; nodes[child].make += rest; nodes[child].times += t;
+      });
+    });
+
+    // 現在就能動手做的數量。手上的材料分給一項後就扣掉，不會同時算給另一項。
+    const hand = Object.assign({}, owned);
+    order.forEach((id) => { const x = nodes[id]; if (x.times) makers.push(Object.assign(x, { ing: x.recipe[2], amount: x.recipe[1] })); });
+    makers.forEach((m) => {
+      let t = m.times;
+      each(m.ing, 1, (c, q) => { t = Math.min(t, Math.floor((hand[c] || 0) / q)); });
+      if (t <= 0) return;
+      each(m.ing, t, (c, q) => { hand[c] -= q; });
+      m.readyTimes = t; m.ready = Math.min(m.make, t * m.amount);
+    });
+    const rows = order.map((id) => nodes[id]).filter((x) => x.gross > 0 || owned[x.id] > 0);
+    rows.forEach((x) => { x.short = x.gross - x.have; x.total = x.unit === null ? null : x.unit * x.buy; });
+    return { rows, tops: makers.slice(0, tops.length), ready: makers.filter((m) => m.ready > 0), byId: nodes, cost,
+      total: rows.reduce((s, x) => s + (x.total || 0), 0), unpriced: rows.filter((x) => x.buy > 0 && x.unit === null).length };
+  }
+
+  root.Engine = { summarize, closure, costs, bestRecipe, plan, compute, submarine, CATEGORY };
   if (typeof module !== 'undefined') module.exports = root.Engine;
 })(typeof window !== 'undefined' ? window : globalThis);

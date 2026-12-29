@@ -30,7 +30,7 @@
       const get = (f) => fetch(f).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
       const [main, sub] = window.PROVISION_DATA ? [window.PROVISION_DATA, window.SUBMARINE_DATA] : await Promise.all([get('./data/provision.json' + VERSION), get('./data/submarine.json' + VERSION)]);
       db = main;
-      Submarine.init({ db, data: sub, prices: () => prices, load, save, esc, gil, chip, changed: () => { render(); updatePrices(false); } });
+      Submarine.init({ db, data: sub, prices: () => prices, load, save, esc, gil, chip, toast, changed: () => { render(); updatePrices(false); } });
     } catch (e) {
       setStatus('資料檔載入失敗，請重新整理頁面。', true);
       return;
@@ -182,8 +182,10 @@
     });
     const gather = (db.gather[id] || []).map(([type, job, place, x, y]) => `<strong>${esc(job)}</strong> ${esc(type)}<span class="sub">${esc(place)}${xy(x, y)}</span>`);
     const line = (label, v) => `<li>${label}：${v ? `<strong>${gil(v[0])}</strong> ${esc(v[1])}` : '無'}</li>`;
+    const usage = state.view === 'sub' ? Submarine.usage(id) : state.view === 'rec' ? Recipes.usage(id) : [];
     $('info-title').textContent = db.items[id];
     $('info-body').innerHTML = `<button type="button" data-copy="${esc(db.items[id])}">複製名稱</button>
+      ${usage.length ? `<h3>這份清單的需求</h3><ul>${usage.map((u) => `<li>${u}</li>`).join('')}</ul>` : ''}
       <h3>價格</h3><ul><li>最便宜的取得方式：${chip(c.source)} <strong>${gil(c.cost)}</strong></li>${line('NQ 最低', p && p.nq)}${line('HQ 最低', p && p.hq)}
       ${p && p.up ? `<li>市場資料回報時間：${new Date(p.up).toLocaleString('zh-TW', { hour12: false })}</li>` : ''}</ul>
       ${list('商店', vendors)}${list('採集', gather)}`;

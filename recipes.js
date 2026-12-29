@@ -4,10 +4,9 @@ window.Recipes = (() => {
   const PAGE = 100, MAX = 9999;
   const TOP = ['0', '1025'];                 // 直接列在最上層的分類：一般配方、重建伊修加爾德
   let app, db, state, list = [], shown = PAGE, picked = 0, qty = 1, cost = {}, open = new Set(), lastY = 0;
-  let cart, inCart = false, sums = null, jump = false;   // cart = { items: [[成品 id, 數量]], own: { 材料 id: 已有 }, stage }
+  let cart, inCart = false, jump = false;   // cart = { items: [[成品 id, 數量]], own: { 材料 id: 已有 }, stage, mode }
   const LIMIT = 200;
-  const STAGES = { buy: ['要買的', '每項材料只算一次：直接買比較便宜就買，自製比較便宜才拆成材料。'], product: ['成品素材', '製作這些成品時直接要用的材料，已合併加總。'], semi: ['半成品', '把成品素材自己做，需要的下一層材料。'], base: ['基礎', '再往下拆一層，從基礎素材開始做。'] };
-  const num = (n) => n.toLocaleString('en-US');
+  let mats;
   const entry = (id) => cart.items.find((x) => x[0] === id);
   const saveCart = () => app.save('recipe-cart', cart);
 
@@ -19,7 +18,9 @@ window.Recipes = (() => {
     state = Object.assign({ cat: '', job: '', patch: '', word: '' }, app.load('recipe-state', {}));
     cart = Object.assign({ items: [], own: {}, stage: 'buy' }, app.load('recipe-cart', {}));
     cart.items = cart.items.filter(([id]) => db.recipes[id]);
-    if (!STAGES[cart.stage]) cart.stage = 'buy';
+    mats = Materials.create($('c-list'), { app, own: () => cart.own, prefs: () => cart, save: saveCart, changed: () => render(),
+      tops: () => cart.items.map(([id, n]) => { const r = Engine.bestRecipe(db, id, cost); return { id, n, ing: r[2], amount: r[1] }; }),
+      done: (id, n) => { const e = entry(id); if (e[1] > n) e[1] -= n; else cart.items = cart.items.filter((x) => x !== e); } });
     const inCat = {}, patches = new Set();
     list = Object.keys(db.recipes).map((id) => {
       const rs = db.recipes[id];
@@ -52,7 +53,6 @@ window.Recipes = (() => {
       const d = e.target.dataset;
       if (e.target.id === 'r-qty') setQty(e.target.value);
       else if (d.cqty) { setCart(Number(d.cqty), Number(e.target.value) || 1); later(); }
-      else if (d.rown) { setOwn(d.rown, e.target.value); later(); }
     });
   }
   function filterChanged() { app.save('recipe-state', state); shown = PAGE; renderList(); }
@@ -115,16 +115,11 @@ window.Recipes = (() => {
   const addButton = (id) => `<button type="button" class="add" data-radd="${id}" aria-pressed="${!!entry(id)}" aria-label="${app.esc(db.items[id])}：${entry(id) ? '從製作清單移除' : '加入製作清單'}">${entry(id) ? '✓' : '＋'}</button>`;
   const clamp = (v) => Math.min(MAX, Math.max(1, Math.floor(Number(v)) || 1));
   function setCart(id, n) { const e = entry(id); if (e) e[1] = clamp(n); saveCart(); }
-  function setOwn(id, v) {
-    const n = Math.min(999999, Math.max(0, Math.floor(Number(v)) || 0));
-    if (n) cart.own[id] = n; else delete cart.own[id];
-    saveCart();
-  }
   // 等焦點移到下一格再重畫，才不會打斷連續輸入。
   function later() {
     setTimeout(() => {
       const a = document.activeElement, d = (a && a.dataset) || {};
-      const key = d.rown ? `[data-rown="${d.rown}"]` : d.cqty ? `[data-cqty="${d.cqty}"]` : '';
+      const key = d.cqty ? `[data-cqty="${d.cqty}"]` : '';
       renderCart();
       const el = key && document.querySelector(key);
       if (el) { el.focus({ preventScroll: true }); el.select(); }
@@ -133,12 +128,7 @@ window.Recipes = (() => {
   function renderCart() {
     const { esc, gil, chip } = app, market = app.prices();
     cost = Engine.costs(db, Engine.closure(db, cart.items.map((x) => x[0])), market);
-    const need = {};
-    cart.items.forEach(([id, n]) => {
-      const r = Engine.bestRecipe(db, id, cost), times = Math.ceil(n / r[1]);
-      for (let i = 0; i < r[2].length; i += 2) need[r[2][i]] = (need[r[2][i]] || 0) + r[2][i + 1] * times;
-    });
-    sums = Engine.submarine(db, need, cart.own, market);
+    const plan = mats.compute();
     const direct = (id) => { const p = market[id]; return p ? [p.nq, p.hq].filter(Boolean).sort((a, b) => a[0] - b[0])[0] || null : null; };
     let buyAll = 0, none = 0;
     $('c-items').innerHTML = cart.items.length ? `<div class="card">${cart.items.map(([id, n]) => {
@@ -148,31 +138,12 @@ window.Recipes = (() => {
         <span class="step"><button type="button" data-cstep="${id},-1" aria-label="${esc(db.items[id])}減一"${n > 1 ? '' : ' disabled'}>−</button><input class="qty" type="number" inputmode="numeric" min="1" max="${MAX}" data-cqty="${id}" value="${n}" aria-label="${esc(db.items[id])}數量"><button type="button" data-cstep="${id},1" aria-label="${esc(db.items[id])}加一">＋</button></span>
         <button type="button" class="del" data-radd="${id}" aria-label="移除 ${esc(db.items[id])}">✕</button></div>`;
     }).join('')}</div>` : '<p class="note">清單是空的。到「查配方」按成品旁邊的 ＋，就會加進來一起算材料。</p>';
-    const total = (rows) => rows.reduce((s, r) => s + (r.total || 0), 0);
-    const lack = (rows) => { const k = rows.filter((r) => r.unit === null && r.qty > 0).length; return k ? `<span class="sub">不含 ${k} 種沒有價格的材料</span>` : ''; };
     const line = (label, v, extra = '') => `<div class="sum"><span>${label}</span><span class="num"><strong>${v}</strong>${extra}</span></div>`;
-    $('c-sum').innerHTML = cart.items.length ? `<div class="card">${line('直接買成品', none === cart.items.length ? '無人販售' : gil(buyAll), none && none < cart.items.length ? `<span class="sub">不含 ${none} 種無人販售的成品</span>` : '')}${line('自己做，還要花', gil(total(sums.buy)), lack(sums.buy))}</div>` : '';
+    $('c-sum').innerHTML = cart.items.length ? `<div class="card">${line('直接買成品', none === cart.items.length ? '無人販售' : gil(buyAll), none && none < cart.items.length ? `<span class="sub">不含 ${none} 種無人販售的成品</span>` : '')}${line('自己做，還要花', gil(plan.total), plan.unpriced ? `<span class="sub">不含 ${plan.unpriced} 種沒有價格的材料</span>` : '')}</div>` : '';
     $('c-mats').hidden = !cart.items.length;
     $('c-share').disabled = $('c-clear').disabled = !cart.items.length;
-    $('c-stage').innerHTML = Object.keys(STAGES).map((k) => `<button type="button" data-rstage="${k}" aria-pressed="${k === cart.stage}">${STAGES[k][0]}</button>`).join('');
-
-    const rows = sums[cart.stage], left = rows.filter((r) => r.qty > 0).length;
-    $('c-note').textContent = `${STAGES[cart.stage][1]} 共 ${rows.length} 種，還缺 ${left} 種。`;
     $('c-reset').hidden = !Object.keys(cart.own).length;
-    const crystal = (n) => (n.endsWith('碎晶') ? 0 : n.endsWith('水晶') ? 1 : n.endsWith('晶簇') ? 2 : 3);
-    const groups = new Map();
-    rows.slice().sort((a, b) => crystal(a.name) - crystal(b.name) || a.name.localeCompare(b.name, 'zh-Hant')).forEach((r) => {
-      const k = r.world || (r.source === 'NPC' ? 'NPC 商店' : r.source === '自製' ? '自己做' : '沒有價格');
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k).push(r);
-    });
-    const last = (k) => (k === '自己做' ? 1 : k === '沒有價格' ? 2 : 0);
-    $('c-list').innerHTML = [...groups].sort((a, b) => last(a[0]) - last(b[0]) || b[1].length - a[1].length).map(([k, rs]) => `<div class="grp"><h3><span>${esc(k)}（${rs.length}）</span><span class="num">${gil(total(rs))}</span></h3>${rs.map((r) => {
-      const done = r.qty <= 0;
-      return `<div class="cmat${done ? ' done' : ''}"><button type="button" class="row" data-info="${r.id}"><span class="name">${esc(r.name)} <span>需 ${num(r.gross)}</span><span class="sub">${chip(r.source)}${db.gather[r.id] ? '<span class="chip gather">可採集</span>' : ''} ${done ? '已備齊' : `缺 ${num(r.qty)}・${gil(r.total)}`}</span></span></button>
-        <input class="qty" type="number" inputmode="numeric" min="0" placeholder="已有" data-rown="${r.id}" value="${cart.own[r.id] || ''}" aria-label="${esc(r.name)}已有數量">
-        <button type="button" class="add" data-rdone="${r.id},${r.qty}" aria-pressed="${done}" aria-label="${esc(r.name)}${done ? '取消備齊' : '標成已備齊'}">✓</button></div>`;
-    }).join('')}</div>`).join('');
+    mats.render();
   }
   function renderTabs() {
     const n = cart.items.length;
@@ -213,14 +184,7 @@ window.Recipes = (() => {
     if (d.recipe) { if (Number(d.recipe) !== picked) location.hash = 'item=' + d.recipe; }
     else if (d.radd) toggle(Number(d.radd));
     else if ('rtab' in d) location.hash = d.rtab;
-    else if (d.rstage) { cart.stage = d.rstage; saveCart(); renderCart(); document.querySelector(`[data-rstage="${d.rstage}"]`).focus({ preventScroll: true }); }
     else if (d.cstep) { const [id, by] = d.cstep.split(',').map(Number); setCart(id, entry(id)[1] + by); renderCart(); document.querySelector(`[data-cstep="${d.cstep}"]`).focus({ preventScroll: true }); }
-    else if (d.rdone) {
-      const [id, short] = d.rdone.split(',').map(Number);
-      setOwn(id, short > 0 ? (cart.own[id] || 0) + short : 0);
-      renderCart();
-      const el = document.querySelector(`[data-rdone^="${id},"]`); if (el) el.focus({ preventScroll: true });
-    }
     else if ('rreset' in d) { if (confirm('要把所有材料的「已有」數量歸零嗎？')) { cart.own = {}; saveCart(); renderCart(); } }
     else if ('rclear' in d) { if (confirm('要清空製作清單和已有數量嗎？')) { cart.items = []; cart.own = {}; saveCart(); render(); } }
     else if ('rback' in d) location.hash = '';
@@ -233,15 +197,15 @@ window.Recipes = (() => {
   // 分享製作清單：#list=成品-數量,….材料:已有,…
   function encode() {
     if (!inCart) return picked ? '#item=' + picked : '';
-    return `#list=${cart.items.map((x) => x.join('-')).join(',')}.${Object.entries(cart.own).map((x) => x.join(':')).join(',')}`;
+    return `#list=${cart.items.map((x) => x.join('-')).join(',')}.${Object.entries(cart.own).map((x) => x.join(':')).join(',')}${cart.mode === 'all' ? '.all' : ''}`;
   }
   function decode(body) {
-    const [list, own = ''] = body.split('.');
-    const next = { items: list.split(',').map((x) => x.split('-').map(Number)), own: {}, stage: cart.stage };
+    const [list, own = '', mode] = body.split('.');
+    const next = { items: list.split(',').map((x) => x.split('-').map(Number)), own: {}, stage: cart.stage, mode: mode === 'all' ? 'all' : 'cheap' };
     own.split(',').filter(Boolean).forEach((x) => { const [id, n] = x.split(':').map(Number); if (db.items[id] && n > 0) next.own[id] = Math.floor(n); });
     if (next.items.length > LIMIT || new Set(next.items.map((x) => x[0])).size !== next.items.length || !next.items.every(([id, n]) => db.recipes[id] && Number.isInteger(n) && n > 0 && n <= MAX)) return null;
     return { view: 'rec', label: '製作清單', same: JSON.stringify([next.items, next.own]) === JSON.stringify([cart.items, cart.own]), empty: !cart.items.length,
       apply: () => { cart = next; saveCart(); history.replaceState(null, '', '#cart'); route(); } };
   }
-  return { init, render, click, route, moved, ids: () => (inCart ? cart.items.map((x) => x[0]) : picked ? [picked] : []), cost: (id) => cost[id], encode, decode };
+  return { init, render, click, route, moved, ids: () => (inCart ? cart.items.map((x) => x[0]) : picked ? [picked] : []), cost: (id) => cost[id], usage: (id) => (inCart ? mats.usage(id) : []), encode, decode };
 })();

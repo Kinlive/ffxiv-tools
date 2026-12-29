@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>FFXIV 籌備物資、配方查詢與潛艇製作</title>
-<link rel="stylesheet" href="./style.css?v=20261229c">
+<link rel="stylesheet" href="./style.css?v=20261229d">
 </head>
 <body>
 <header class="top">
@@ -61,8 +61,6 @@
   </section>
   <section id="c-mats" aria-labelledby="h-mats">
     <div class="list-head"><h2 id="h-mats">一起收集的材料</h2><button type="button" id="c-reset" data-rreset>已有歸零</button></div>
-    <div id="c-stage" class="seg" role="group" aria-label="材料階段"></div>
-    <p id="c-note" class="note"></p>
     <div id="c-list"></div>
   </section>
   <button type="button" id="r-dock" class="primary" data-rtab="cart" hidden></button>
@@ -76,13 +74,6 @@
   </section>
   <section aria-labelledby="h-sub">
     <h2 id="h-sub">材料</h2>
-    <div id="stage" class="seg" role="group" aria-label="材料階段">
-      <button type="button" data-stage="product">成品素材</button>
-      <button type="button" data-stage="semi">半成品</button>
-      <button type="button" data-stage="base">基礎</button>
-      <button type="button" data-stage="buy">要買的</button>
-    </div>
-    <p id="stage-note" class="note"></p>
     <div id="sub-list"></div>
   </section>
 </main>
@@ -104,9 +95,10 @@
   <div class="dlg-head"><h2 id="info-title"></h2><button type="button" data-close aria-label="關閉">✕</button></div>
   <div id="info-body"></div>
 </dialog>
-<script src="./engine.js?v=20261229c"></script>
-<script src="./submarine.js?v=20261229c"></script>
-<script src="./recipes.js?v=20261229c"></script>
-<script src="./app.js?v=20261229c"></script>
+<script src="./engine.js?v=20261229d"></script>
+<script src="./materials.js?v=20261229d"></script>
+<script src="./submarine.js?v=20261229d"></script>
+<script src="./recipes.js?v=20261229d"></script>
+<script src="./app.js?v=20261229d"></script>
 </body>
 </html>
