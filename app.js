@@ -37,7 +37,8 @@
     nameToId = {};
     Object.keys(db.items).forEach((id) => { nameToId[db.items[id]] = Number(id); });
     options = db.jobs.map((_, j) => (j < 8 ? [] : db.gatherJobs[j - 8]));
-    Object.keys(db.recipes).forEach((id) => new Set(db.recipes[id].map((r) => r[0])).forEach((j) => options[j].push(Number(id))));
+    // 宇宙探索的任務用品不放進籌備物資的選單。
+    Object.keys(db.recipes).forEach((id) => new Set(db.recipes[id].filter((r) => r[4] !== db.cosmic).map((r) => r[0])).forEach((j) => options[j].push(Number(id))));
     if (!state.slots) state.slots = db.slots.map((s) => s.map((n) => nameToId[n] || 0));
     $('refresh').disabled = false;
     readShared();
@@ -168,7 +169,7 @@
   function showInfo(id) {
     const p = prices[id];
     const c = (state.view === 'sub' ? Submarine.cost(id) : result.cost[id]) || {};
-    const list = (title, rows) => (rows.length ? `<h3>${title}（${rows.length}）</h3><ul>${rows.map((r) => `<li>${r}</li>`).join('')}</ul>` : '');
+    const list = (title, rows) => (rows.length ? `<h3>${title}（${rows.length}）</h3><ul>${rows.slice(0, 12).map((r) => `<li>${r}</li>`).join('')}${rows.length > 12 ? `<li class="sub">還有 ${rows.length - 12} 個地點</li>` : ''}</ul>` : '');
     const xy = (x, y) => (x || y ? `（${esc(x || '-')}, ${esc(y || '-')}）` : '');
     const [vendorRows, shops] = db.vendor[id] ? [db.vendor[id], db.shops] : Submarine.vendor(id);
     const vendors = vendorRows.map(([s, price]) => {
