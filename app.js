@@ -1,4 +1,5 @@
 (() => {
+  const VERSION = new URL(document.currentScript.src || location.href).search; // 與 index.html 的 ?v= 相同，避免讀到舊快取
   const API = 'https://universalis.app/api/v2/' + encodeURIComponent('陸行鳥') + '/';
   const FIELDS = ['lastUploadTime', 'listings.pricePerUnit', 'listings.quantity', 'listings.worldName', 'listings.hq'].map((f) => 'items.' + f).join(',');
   const FRESH_MS = 10 * 60 * 1000;
@@ -27,7 +28,7 @@
   async function start() {
     try {
       const get = (f) => fetch(f).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
-      const [main, sub] = window.PROVISION_DATA ? [window.PROVISION_DATA, window.SUBMARINE_DATA] : await Promise.all([get('./data/provision.json'), get('./data/submarine.json')]);
+      const [main, sub] = window.PROVISION_DATA ? [window.PROVISION_DATA, window.SUBMARINE_DATA] : await Promise.all([get('./data/provision.json' + VERSION), get('./data/submarine.json' + VERSION)]);
       db = main;
       Submarine.init({ db, data: sub, prices: () => prices, load, save, esc, gil, chip, changed: () => { render(); updatePrices(false); } });
     } catch (e) {
