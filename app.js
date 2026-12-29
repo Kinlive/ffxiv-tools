@@ -15,17 +15,21 @@
 
   let db, nameToId, options;
   let prices = load('prov-prices', {});
-  const state = Object.assign({ slot: 0, slots: null, mode: 'all', group: 'world', desc: false }, load('prov-state', {}));
+  const state = Object.assign({ slot: 0, slots: null, mode: 'all', group: 'world', desc: false, view: 'prov' }, load('prov-state', {}));
   const open = new Set();
   let busy = 0, failed = '', picking = 0, result = null;
 
   const current = () => state.slots[state.slot];
+  const wanted = () => (state.view === 'sub' ? Submarine.ids() : targets().map((t) => t.id));
   const targets = () => current().map((id, i) => ({ job: i, id })).filter((t) => t.id);
   const persist = () => save('prov-state', state);
 
   async function start() {
     try {
-      db = window.PROVISION_DATA || await fetch('./data/provision.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+      const get = (f) => fetch(f).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+      const [main, sub] = window.PROVISION_DATA ? [window.PROVISION_DATA, window.SUBMARINE_DATA] : await Promise.all([get('./data/provision.json'), get('./data/submarine.json')]);
+      db = main;
+      Submarine.init({ db, data: sub, prices: () => prices, load, save, esc, gil, chip, changed: () => { render(); updatePrices(false); } });
     } catch (e) {
       setStatus('資料檔載入失敗，請重新整理頁面。', true);
       return;
@@ -36,6 +40,7 @@
     Object.keys(db.recipes).forEach((id) => new Set(db.recipes[id].map((r) => r[0])).forEach((j) => options[j].push(Number(id))));
     if (!state.slots) state.slots = db.slots.map((s) => s.map((n) => nameToId[n] || 0));
     $('refresh').disabled = false;
+    readShared();
     render();
     updatePrices(false);
   }
@@ -58,7 +63,7 @@
 
   async function updatePrices(force) {
     const now = Date.now();
-    const need = Engine.closure(db, targets().map((t) => t.id)).filter((id) => force || !prices[id] || now - prices[id].t > FRESH_MS);
+    const need = Engine.closure(db, wanted()).filter((id) => force || !prices[id] || now - prices[id].t > FRESH_MS);
     if (!need.length) { render(); return; }
     const batches = [];
     for (let i = 0; i < need.length; i += 100) batches.push(need.slice(i, i + 100));
@@ -83,13 +88,14 @@
     $('refresh').disabled = busy > 0;
     if (busy) return setStatus('更新價格中…');
     if (failed) return setStatus(failed, true);
-    const ids = Engine.closure(db, targets().map((t) => t.id)).filter((id) => prices[id]);
+    const ids = Engine.closure(db, wanted()).filter((id) => prices[id]);
     if (!ids.length) return setStatus('請先選擇物品');
     const t = new Date(Math.min(...ids.map((id) => prices[id].t)));
     setStatus(`價格查詢於 ${t.toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}`);
   }
 
-  const chip = (s) => (s ? `<span class="chip s${s}">${s}</span>` : '<span class="sub">無價格</span>');
+  function chip(s) { return CHIP(s); }
+  const CHIP = (s) => (s ? `<span class="chip s${s}">${s}</span>` : '<span class="sub">無價格</span>');
   const rowHtml = (r) => `<button type="button" class="row" data-info="${r.id}">
       <span class="name">${esc(r.name)} <span>×${r.qty}</span><span class="sub">${chip(r.source)} ${esc(r.world)}</span></span>
       <span class="num">${gil(r.total)}<span class="sub">單價 ${gil(r.unit)}</span></span></button>`;
@@ -139,6 +145,11 @@
   }
 
   function render() {
+    const sub = state.view === 'sub';
+    $('view-prov').hidden = sub; $('view-sub').hidden = !sub;
+    $('title').textContent = sub ? '潛艇製作' : '籌備物資';
+    document.querySelectorAll('[data-view]').forEach((b) => { if (b.dataset.view === state.view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    if (sub) { renderStatus(); Submarine.render(); return; }
     result = Engine.compute(db, targets(), prices);
     $('slots').innerHTML = state.slots.map((s, i) => `<button type="button" data-slot="${i}" aria-pressed="${i === state.slot}" aria-label="工作區 ${i + 1}">${i + 1}</button>`).join('');
     renderStatus(); renderJobs(); renderList();
@@ -156,11 +167,12 @@
 
   function showInfo(id) {
     const p = prices[id];
-    const c = result.cost[id] || {};
+    const c = (state.view === 'sub' ? Submarine.cost(id) : result.cost[id]) || {};
     const list = (title, rows) => (rows.length ? `<h3>${title}（${rows.length}）</h3><ul>${rows.map((r) => `<li>${r}</li>`).join('')}</ul>` : '');
     const xy = (x, y) => (x || y ? `（${esc(x || '-')}, ${esc(y || '-')}）` : '');
-    const vendors = (db.vendor[id] || []).map(([s, price]) => {
-      const [type, npc, title, place, x, y] = db.shops[s];
+    const [vendorRows, shops] = db.vendor[id] ? [db.vendor[id], db.shops] : Submarine.vendor(id);
+    const vendors = vendorRows.map(([s, price]) => {
+      const [type, npc, title, place, x, y] = shops[s];
       return `<strong>${esc(npc || '未知商人')}</strong> ${esc(title)}<span class="sub">${esc(place)}${xy(x, y)} ${typeof price === 'number' ? gil(price) + ' Gil' : esc(price)}${type === 'GilShop' ? '' : '・兌換'}</span>`;
     });
     const gather = (db.gather[id] || []).map(([type, job, place, x, y]) => `<strong>${esc(job)}</strong> ${esc(type)}<span class="sub">${esc(place)}${xy(x, y)}</span>`);
@@ -173,12 +185,56 @@
     $('info').showModal();
   }
 
+  // 分享連結：#prov=工作區.物品id,… 或 #sub=方案…，只帶清單，不帶價格。
+  let shared = null;
+  async function share() {
+    const hash = state.view === 'sub' ? '#sub=' + Submarine.encode() : `#prov=${state.slot + 1}.${current().join(',')}`;
+    const url = location.href.split('#')[0] + hash;
+    try {
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: document.title, url });
+      else { await navigator.clipboard.writeText(url); toast('已複製連結，在手機上打開就能帶入這份清單。'); }
+    } catch (e) {
+      if (e.name !== 'AbortError') prompt('請複製這個連結', url);
+    }
+  }
+  let toastTimer;
+  function toast(text) {
+    $('toast').textContent = text; $('toast').hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3500);
+  }
+  function readShared() {
+    const [, kind, body] = location.hash.match(/^#(prov|sub)=([\w.,:;-]+)$/) || [];
+    if (!kind) return;
+    history.replaceState(null, '', location.pathname + location.search);
+    if (kind === 'sub') {
+      shared = Submarine.decode(body);
+    } else {
+      const [slot, list = ''] = body.split('.');
+      const ids = list.split(',').map(Number);
+      const s = Number(slot) - 1;
+      if (state.slots[s] && ids.length === db.jobs.length && ids.every((id) => id === 0 || db.items[id])) {
+        const apply = () => { state.slot = s; state.slots[s] = ids; };
+        shared = { apply, same: String(state.slots[s]) === String(ids), empty: !state.slots[s].some(Boolean), label: `工作區 ${s + 1}` };
+      }
+    }
+    if (!shared) { toast('這個分享連結不完整，沒有帶入清單。'); return; }
+    shared.view = kind;
+    if (shared.same || shared.empty) { applyShared(); return; }
+    $('import-text').textContent = `要用分享的清單取代這台裝置的「${shared.label}」嗎？`;
+    $('import').showModal();
+  }
+  function applyShared() { shared.apply(); state.view = shared.view; shared = null; persist(); }
+
   document.addEventListener('click', async (e) => {
     if (e.target.tagName === 'DIALOG') { e.target.close(); return; }
     const b = e.target.closest('button');
     if (!b) return;
     const d = b.dataset;
     if ('close' in d) b.closest('dialog').close();
+    else if (d.view) { state.view = d.view; persist(); scrollTo(0, 0); render(); updatePrices(false); }
+    else if ('share' in d) share();
+    else if (b.id === 'import-ok') { applyShared(); $('import').close(); render(); updatePrices(false); }
+    else if (Submarine.click(d)) { /* 由潛艇頁處理 */ }
     else if (d.slot) { state.slot = Number(d.slot); persist(); render(); updatePrices(false); }
     else if (d.mode) { state.mode = d.mode; persist(); renderList(); }
     else if (d.open) { if (!open.delete(d.open)) open.add(d.open); renderJobs(); const el = document.querySelector(`[data-open="${d.open}"]`); if (el) el.focus({ preventScroll: true }); }
@@ -193,5 +249,6 @@
   });
   $('search').addEventListener('input', renderOptions);
   $('group').addEventListener('change', (e) => { state.group = e.target.value; persist(); renderList(); });
+  window.addEventListener('hashchange', () => { if (db) { readShared(); render(); updatePrices(false); } });
   start();
 })();

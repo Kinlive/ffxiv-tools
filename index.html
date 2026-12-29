@@ -4,19 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>FFXIV 籌備物資</title>
+<title>FFXIV 籌備物資與潛艇製作</title>
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
 <header class="top">
   <div class="top-in">
-    <h1>籌備物資</h1>
+    <h1 id="title">籌備物資</h1>
     <p id="status" role="status">載入資料中…</p>
     <button id="refresh" class="primary" type="button" disabled>更新價格</button>
   </div>
-  <div class="top-in"><div id="slots" class="seg" role="group" aria-label="工作區"></div></div>
+  <nav class="top-in tabs" aria-label="功能">
+    <button type="button" data-view="prov">籌備物資</button>
+    <button type="button" data-view="sub">潛艇製作</button>
+  </nav>
 </header>
-<main>
+<main id="view-prov">
+  <div class="bar"><div id="slots" class="seg" role="group" aria-label="工作區"></div><button type="button" data-share>分享</button></div>
   <section aria-labelledby="h-jobs">
     <h2 id="h-jobs">今日物品</h2>
     <div id="jobs"></div>
@@ -34,6 +38,31 @@
     <div id="list"></div>
   </section>
 </main>
+<main id="view-sub" hidden>
+  <div class="bar"><div id="plans" class="seg" role="group" aria-label="潛艇方案"></div><button type="button" data-share>分享</button></div>
+  <section aria-labelledby="h-parts">
+    <h2 id="h-parts">部件</h2>
+    <div id="parts"></div>
+    <div id="sub-sum"></div>
+  </section>
+  <section aria-labelledby="h-sub">
+    <h2 id="h-sub">材料</h2>
+    <div id="stage" class="seg" role="group" aria-label="材料階段">
+      <button type="button" data-stage="product">成品素材</button>
+      <button type="button" data-stage="semi">半成品</button>
+      <button type="button" data-stage="base">基礎</button>
+      <button type="button" data-stage="buy">要買的</button>
+    </div>
+    <p id="stage-note" class="note"></p>
+    <div id="sub-list"></div>
+  </section>
+</main>
+<dialog id="import" aria-labelledby="import-title">
+  <div class="dlg-head"><h2 id="import-title">帶入分享的清單</h2></div>
+  <p id="import-text"></p>
+  <div class="dlg-actions"><button type="button" data-close>取消</button><button type="button" id="import-ok" class="primary">帶入</button></div>
+</dialog>
+<div id="toast" role="status" hidden></div>
 <dialog id="picker" aria-labelledby="picker-title">
   <div class="dlg-head"><h2 id="picker-title"></h2><button type="button" data-close aria-label="關閉">✕</button></div>
   <div class="picker-tools">
@@ -47,6 +76,7 @@
   <div id="info-body"></div>
 </dialog>
 <script src="./engine.js"></script>
+<script src="./submarine.js"></script>
 <script src="./app.js"></script>
 </body>
 </html>

@@ -137,6 +137,49 @@
     return { detail: [...rows.values()], all: [...all.values()], buy: [...buy.values()], cost };
   }
 
-  root.Engine = { summarize, closure, compute, CATEGORY };
+  // 潛艇：從部件用料往下拆三層（成品素材 → 半成品 → 基礎），已有數量由上層先扣。
+  // demand: { id: 數量 }，owned: { id: 已有 }。每列回傳需求 gross、還缺 qty 與價格。
+  function submarine(db, demand, owned, market) {
+    const ids = closure(db, Object.keys(demand).map(Number));
+    const cost = costs(db, ids, market);
+    const run = (levels, stopAtBuy) => {
+      const pool = Object.assign({}, owned);
+      const stages = [], buy = new Map();
+      let level = new Map(Object.entries(demand).map(([id, n]) => [Number(id), { gross: n, qty: n }]));
+      for (let depth = 0; level.size && depth < levels; depth += 1) {
+        const next = new Map(), rows = [];
+        const pass = (id, gross, qty) => {
+          const n = next.get(id) || { gross: 0, qty: 0 };
+          n.gross += gross; n.qty += qty; next.set(id, n);
+        };
+        level.forEach(({ gross, qty }, id) => {
+          const take = Math.min(pool[id] || 0, qty);
+          pool[id] = (pool[id] || 0) - take;
+          const short = qty - take;
+          const c = cost[id];
+          const row = { id, name: db.items[id] || String(id), gross, qty: short, unit: c.cost, source: c.source,
+            total: c.cost === null ? null : Math.round(c.cost * short), world: c.source === '市場' && market[id] ? market[id].world : '' };
+          rows.push(row);
+          const recipe = bestRecipe(db, id, cost);
+          if (stopAtBuy && (!recipe || (c.source !== '自製' && c.cost !== null))) {
+            const b = buy.get(id);
+            if (!b) buy.set(id, row);
+            else { b.gross += gross; b.qty += short; if (b.unit !== null) b.total = Math.round(b.unit * b.qty); }
+          } else if (!recipe) pass(id, gross, short);
+          else {
+            const times = Math.ceil(short / Math.max(recipe[1], 1));
+            for (let i = 0; i < recipe[2].length; i += 2) pass(recipe[2][i], times * recipe[2][i + 1], times * recipe[2][i + 1]);
+          }
+        });
+        stages.push(rows);
+        level = next;
+      }
+      return stopAtBuy ? [...buy.values()] : stages;
+    };
+    const stages = run(3, false);
+    return { product: stages[0] || [], semi: stages[1] || [], base: stages[2] || [], buy: run(20, true), cost };
+  }
+
+  root.Engine = { summarize, closure, compute, submarine, CATEGORY };
   if (typeof module !== 'undefined') module.exports = root.Engine;
 })(typeof window !== 'undefined' ? window : globalThis);
