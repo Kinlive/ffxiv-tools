@@ -224,37 +224,58 @@
       each(x.recipe[2], x.times, (c, q) => use(c, q, id));
     });
 
-    // 建議直接買的東西，如果剩下的已有材料夠做，就改成自己做；不夠做滿的部分仍然用買的。
+    // 建議直接買的東西，如果手上剩下的材料讓自己做變得更省，就改成自己做，不夠做滿的部分仍然用買的。
+    // 水晶類每個配方都要用：手上夠用就當作可以拿來做，讓給這一項後，其他地方不足的再補買。
+    const isCrystal = (id) => id >= 2 && id <= 19;
+    const shards = Object.assign({}, owned);
     const attempt = (id, times) => {
-      const pool = Object.assign({}, left), log = [];
+      let pool = Object.assign({}, left), hand = Object.assign({}, shards), log = [];
       const take = (child, qty, by) => {
-        const have = Math.min(pool[child] || 0, qty), rest = qty - have, r = recipes[child];
+        const have = Math.min(pool[child] || 0, qty), rest = qty - have, r = recipes[child], x = nodes[child];
         pool[child] = (pool[child] || 0) - have;
-        if (rest && !r) return false;
-        const t = rest ? Math.ceil(rest / r[1]) : 0;
-        log.push({ child, qty, have, rest, t, by });
-        for (let i = 0; t && i < r[2].length; i += 2) if (!take(r[2][i], r[2][i + 1] * t, child)) return false;
-        return true;
+        const entry = { child, qty, have, make: 0, buy: 0, t: 0, by };
+        log.push(entry);
+        if (isCrystal(child)) {
+          const free = Math.min(hand[child] || 0, qty);
+          hand[child] = (hand[child] || 0) - free;
+          entry.buy = rest;
+          return Math.max(0, qty - Math.max(free, have)) * (x.unit || 0);
+        }
+        if (!rest) return 0;
+        const buyCost = x.unit === null ? Infinity : x.unit * rest;
+        if (r) {
+          const saved = [pool, hand, log];
+          pool = Object.assign({}, pool); hand = Object.assign({}, hand); log = log.slice();
+          const t = Math.ceil(rest / r[1]);
+          let sum = 0;
+          for (let i = 0; i < r[2].length; i += 2) sum += take(r[2][i], r[2][i + 1] * t, child);
+          if (x.prefer === 'make' || sum < buyCost) { entry.make = rest; entry.t = t; return sum; }
+          [pool, hand, log] = saved;
+        }
+        entry.buy = rest;
+        return buyCost;
       };
-      const ing = recipes[id][2];
-      for (let i = 0; i < ing.length; i += 2) if (!take(ing[i], ing[i + 1] * times, id)) return null;
-      return { pool, log };
+      const ing = recipes[id][2], made = Math.min(nodes[id].buy, times * recipes[id][1]);
+      let cost = 0;
+      for (let i = 0; i < ing.length; i += 2) cost += take(ing[i], ing[i + 1] * times, id);
+      return { pool, hand, log, made, gain: nodes[id].unit * made - cost };
     };
     order.forEach((id) => {
       const x = nodes[id];
       if (!x.buy || !x.recipe) return;
-      let lo = 0, hi = Math.ceil(x.buy / x.recipe[1]), best = null;
+      let lo = 0, hi = Math.ceil(x.buy / x.recipe[1]);
       while (lo < hi) {
-        const mid = Math.ceil((lo + hi) / 2), got = attempt(id, mid);
-        if (got) { lo = mid; best = got; } else hi = mid - 1;
+        const mid = Math.ceil((lo + hi) / 2);
+        if (attempt(id, mid).gain - (mid > 1 ? attempt(id, mid - 1).gain : 0) > 1e-6) lo = mid; else hi = mid - 1;
       }
-      if (!best) return;
-      const made = Math.min(x.buy, lo * x.recipe[1]);
-      x.buy -= made; x.make += made; x.times += lo;
-      Object.assign(left, best.pool);
-      best.log.forEach(({ child, qty, have, rest, t, by }) => {
-        use(child, qty, by);
-        nodes[child].have += have; nodes[child].make += rest; nodes[child].times += t;
+      const best = lo && attempt(id, lo);
+      if (!best || !(best.gain > 0)) return;
+      x.buy -= best.made; x.make += best.made; x.times += lo;
+      Object.assign(left, best.pool); Object.assign(shards, best.hand);
+      best.log.forEach((e) => {
+        const n = nodes[e.child];
+        use(e.child, e.qty, e.by);
+        n.have += e.have; n.make += e.make; n.buy += e.buy; n.times += e.t;
       });
     });
 
