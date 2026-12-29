@@ -180,6 +180,6 @@
     return { product: stages[0] || [], semi: stages[1] || [], base: stages[2] || [], buy: run(20, true), cost };
   }
 
-  root.Engine = { summarize, closure, compute, submarine, CATEGORY };
+  root.Engine = { summarize, closure, costs, bestRecipe, compute, submarine, CATEGORY };
   if (typeof module !== 'undefined') module.exports = root.Engine;
 })(typeof window !== 'undefined' ? window : globalThis);

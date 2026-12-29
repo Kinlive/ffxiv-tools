@@ -2,6 +2,7 @@
 
 純靜態網頁，可直接放 GitHub Pages。計算在瀏覽器進行，價格直接向 Universalis（陸行鳥）查詢，不經過 Apps Script。
 
+- `recipes.js`：配方查詢頁，分類取自遊戲的製作筆記
 - `engine.js`：成本與展開規則，移植自 `google_sheet_provisioning.gs`
 - `data/provision.json`：配方、名稱、分類、商店與採集地點，目前為繁中版 7.3
 - `data/submarine.json`：潛艇部件用料

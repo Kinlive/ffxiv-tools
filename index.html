@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>FFXIV 籌備物資與潛艇製作</title>
+<title>FFXIV 籌備物資、配方查詢與潛艇製作</title>
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -16,6 +16,7 @@
   </div>
   <nav class="top-in tabs" aria-label="功能">
     <button type="button" data-view="prov">籌備物資</button>
+    <button type="button" data-view="rec">配方查詢</button>
     <button type="button" data-view="sub">潛艇製作</button>
   </nav>
 </header>
@@ -36,6 +37,21 @@
     </div>
     <p id="mode-note" class="note"></p>
     <div id="list"></div>
+  </section>
+</main>
+<main id="view-rec" hidden>
+  <section id="r-browse" aria-label="配方清單">
+    <input id="r-word" type="search" placeholder="搜尋成品名稱" autocomplete="off" aria-label="搜尋成品名稱">
+    <div class="filters">
+      <label>分類 <select id="r-cat"></select></label>
+      <label>職業 <select id="r-job"></select></label>
+      <label>版本 <select id="r-patch"></select></label>
+    </div>
+    <p id="r-count" class="note" role="status"></p>
+    <div id="r-list" class="card"></div>
+  </section>
+  <section aria-label="配方內容">
+    <div id="r-detail"></div>
   </section>
 </main>
 <main id="view-sub" hidden>
@@ -77,6 +93,7 @@
 </dialog>
 <script src="./engine.js"></script>
 <script src="./submarine.js"></script>
+<script src="./recipes.js"></script>
 <script src="./app.js"></script>
 </body>
 </html>

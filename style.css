@@ -47,7 +47,7 @@ dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:rgba
 @media(max-width:600px){#picker{width:100%;height:100dvh;margin:0;border:0;border-radius:0}#info{margin:auto 0 0;width:100%;border-radius:14px 14px 0 0}}
 .dlg-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px}.dlg-head button{width:44px;padding:0;border:0;background:none}
 .picker-tools{display:flex;gap:8px;padding:0 16px 12px}
-#search{flex:1;min-width:0;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+#search,#r-word{flex:1;min-width:0;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
 #options,#info-body{overflow:auto;flex:1;padding-bottom:env(safe-area-inset-bottom)}#options .row{min-height:46px}
 #info-body{padding:0 16px 20px}#info-body h3{margin:16px 0 4px;font-size:15px}#info-body ul{margin:0;padding:0;list-style:none}
 #info-body li{padding:8px 0;border-top:1px solid var(--line)}
@@ -68,3 +68,11 @@ dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:rgba
 .dlg-actions{display:flex;justify-content:flex-end;gap:8px;padding:0 16px 16px}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);padding:10px 16px;border-radius:10px;background:var(--ink);color:var(--bg);z-index:3}
 [data-share]{white-space:nowrap}#stage{margin-top:10px}
+#r-word{width:100%}.filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
+.filters label{font-size:13px;color:var(--muted)}.filters label:first-child{grid-column:1/-1}.filters select{width:100%;font-size:16px;color:var(--ink)}
+#r-list .row:first-child{border-top:0}#r-list .row[aria-current]{background:var(--market)}.pad{padding:0 12px}
+.r-tools{display:flex;gap:8px;justify-content:flex-end;margin-bottom:6px}.back{margin-right:auto}
+#r-qty{width:72px;min-height:44px;margin:0 6px;text-align:center;border:1px solid var(--line);border-radius:8px;background:var(--bg)}.sum{align-items:center}.top-pad{padding-top:10px}
+#r-name{overflow-wrap:anywhere}.back{display:none}
+@media(max-width:959px){#view-rec.has-detail #r-browse,#view-rec:not(.has-detail) section:last-child{display:none}.back{display:inline-block}}
+@media(min-width:960px){#view-rec section:last-child{position:sticky;top:120px;align-self:start;max-height:calc(100vh - 130px);overflow:auto}}
