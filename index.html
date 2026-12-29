@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>FFXIV 籌備物資</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <h1>籌備物資</h1>
+    <p id="status" role="status">載入資料中…</p>
+    <button id="refresh" class="primary" type="button" disabled>更新價格</button>
+  </div>
+  <div class="top-in"><div id="slots" class="seg" role="group" aria-label="工作區"></div></div>
+</header>
+<main>
+  <section aria-labelledby="h-jobs">
+    <h2 id="h-jobs">今日物品</h2>
+    <div id="jobs"></div>
+  </section>
+  <section aria-labelledby="h-list">
+    <div class="list-head">
+      <h2 id="h-list">統整材料</h2>
+      <label>分組 <select id="group"><option value="world">伺服器</option><option value="source">來源</option></select></label>
+    </div>
+    <div id="mode" class="seg" role="group" aria-label="統整方式">
+      <button type="button" data-mode="all">全部材料</button>
+      <button type="button" data-mode="buy">只看要買的</button>
+    </div>
+    <p id="mode-note" class="note"></p>
+    <div id="list"></div>
+  </section>
+</main>
+<dialog id="picker" aria-labelledby="picker-title">
+  <div class="dlg-head"><h2 id="picker-title"></h2><button type="button" data-close aria-label="關閉">✕</button></div>
+  <div class="picker-tools">
+    <input id="search" type="search" placeholder="搜尋物品名稱" autocomplete="off" aria-label="搜尋物品名稱">
+    <button id="order" type="button"></button><button id="clear" type="button">清除</button>
+  </div>
+  <div id="options"></div>
+</dialog>
+<dialog id="info" aria-labelledby="info-title">
+  <div class="dlg-head"><h2 id="info-title"></h2><button type="button" data-close aria-label="關閉">✕</button></div>
+  <div id="info-body"></div>
+</dialog>
+<script src="./engine.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>

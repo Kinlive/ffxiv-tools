@@ -1,0 +1,197 @@
+(() => {
+  const API = 'https://universalis.app/api/v2/' + encodeURIComponent('陸行鳥') + '/';
+  const FIELDS = ['lastUploadTime', 'listings.pricePerUnit', 'listings.quantity', 'listings.worldName', 'listings.hq'].map((f) => 'items.' + f).join(',');
+  const FRESH_MS = 10 * 60 * 1000;
+  const KEEP_MS = 3 * 24 * 60 * 60 * 1000;
+  const NOTES = {
+    all: '與試算表的「統整」算法相同，半成品和它的素材都會列出，同一份材料可能重複計算。',
+    buy: '每項只算一次：直接買比較便宜就列成品，自製比較便宜才列素材。',
+  };
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const gil = (v) => (v === null || v === undefined ? '-' : (v < 100 ? Math.round(v * 10) / 10 : Math.round(v)).toLocaleString('en-US'));
+  const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 無痕模式或空間不足時不保存 */ } };
+
+  let db, nameToId, options;
+  let prices = load('prov-prices', {});
+  const state = Object.assign({ slot: 0, slots: null, mode: 'all', group: 'world', desc: false }, load('prov-state', {}));
+  const open = new Set();
+  let busy = 0, failed = '', picking = 0, result = null;
+
+  const current = () => state.slots[state.slot];
+  const targets = () => current().map((id, i) => ({ job: i, id })).filter((t) => t.id);
+  const persist = () => save('prov-state', state);
+
+  async function start() {
+    try {
+      db = window.PROVISION_DATA || await fetch('./data/provision.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+    } catch (e) {
+      setStatus('資料檔載入失敗，請重新整理頁面。', true);
+      return;
+    }
+    nameToId = {};
+    Object.keys(db.items).forEach((id) => { nameToId[db.items[id]] = Number(id); });
+    options = db.jobs.map((_, j) => (j < 8 ? [] : db.gatherJobs[j - 8]));
+    Object.keys(db.recipes).forEach((id) => new Set(db.recipes[id].map((r) => r[0])).forEach((j) => options[j].push(Number(id))));
+    if (!state.slots) state.slots = db.slots.map((s) => s.map((n) => nameToId[n] || 0));
+    $('refresh').disabled = false;
+    render();
+    updatePrices(false);
+  }
+
+  async function fetchBatch(ids) {
+    // 只查一項時 API 的回傳格式不同，所以補一項讓格式固定。
+    const query = ids.length === 1 ? ids.concat(ids[0] === 2 ? 3 : 2) : ids;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const r = await fetch(`${API}${query.join(',')}?listings=30&entries=0&fields=${encodeURIComponent(FIELDS)}`, { signal: AbortSignal.timeout(15000) });
+        if (r.status === 404) return {};
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return (await r.json()).items || {};
+      } catch (e) {
+        if (attempt === 2) throw e;
+        await new Promise((done) => setTimeout(done, 600 * (attempt + 1)));
+      }
+    }
+  }
+
+  async function updatePrices(force) {
+    const now = Date.now();
+    const need = Engine.closure(db, targets().map((t) => t.id)).filter((id) => force || !prices[id] || now - prices[id].t > FRESH_MS);
+    if (!need.length) { render(); return; }
+    const batches = [];
+    for (let i = 0; i < need.length; i += 100) batches.push(need.slice(i, i + 100));
+    busy += 1; failed = ''; render();
+    const done = await Promise.allSettled(batches.map(async (ids) => {
+      const items = await fetchBatch(ids);
+      ids.forEach((id) => {
+        const it = items[id];
+        prices[id] = Object.assign(Engine.summarize(it && it.listings, it && it.lastUploadTime), { t: Date.now() });
+      });
+    }));
+    busy -= 1;
+    if (done.some((d) => d.status === 'rejected')) failed = '部分價格查詢失敗，請稍後再按「更新價格」。';
+    Object.keys(prices).forEach((id) => { if (Date.now() - prices[id].t > KEEP_MS) delete prices[id]; });
+    save('prov-prices', prices);
+    render();
+  }
+
+  function setStatus(text, err) { $('status').textContent = text; $('status').className = err ? 'err' : ''; }
+
+  function renderStatus() {
+    $('refresh').disabled = busy > 0;
+    if (busy) return setStatus('更新價格中…');
+    if (failed) return setStatus(failed, true);
+    const ids = Engine.closure(db, targets().map((t) => t.id)).filter((id) => prices[id]);
+    if (!ids.length) return setStatus('請先選擇物品');
+    const t = new Date(Math.min(...ids.map((id) => prices[id].t)));
+    setStatus(`價格查詢於 ${t.toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}`);
+  }
+
+  const chip = (s) => (s ? `<span class="chip s${s}">${s}</span>` : '<span class="sub">無價格</span>');
+  const rowHtml = (r) => `<button type="button" class="row" data-info="${r.id}">
+      <span class="name">${esc(r.name)} <span>×${r.qty}</span><span class="sub">${chip(r.source)} ${esc(r.world)}</span></span>
+      <span class="num">${gil(r.total)}<span class="sub">單價 ${gil(r.unit)}</span></span></button>`;
+
+  function treeHtml(rows, job, target, path) {
+    return rows.filter((r) => r.job === job && r.target === target && !(r.id === target && path)).map((r) => {
+      const key = `${path}/${r.id}`;
+      const kids = r.id !== target && rows.some((k) => k.job === job && k.target === r.id && k.id !== r.id);
+      const isOpen = open.has(key);
+      return `<div class="tree cat${r.cat}">${rowHtml(r)}${kids ? `<button type="button" class="exp" data-open="${key}" aria-expanded="${isOpen}" aria-label="${esc(r.name)} 的素材">${isOpen ? '▾' : '▸'}</button>` : ''}</div>
+        ${kids && isOpen ? `<div class="kids">${treeHtml(rows, job, r.id, key)}</div>` : ''}`;
+    }).join('');
+  }
+
+  function renderJobs() {
+    $('jobs').innerHTML = db.jobs.map((job, j) => {
+      const id = current()[j];
+      const p = prices[id];
+      const key = `j${state.slot}-${j}-${id}`;
+      const isOpen = open.has(key);
+      const q = (label, v) => `<span>${label} ${v ? `<strong>${gil(v[0])}</strong> ${esc(v[1])}` : '-'}</span>`;
+      return `<article class="job">
+        <button type="button" class="pick" data-pick="${j}"><b>${job}</b><span class="${id ? '' : 'none'}">${id ? esc(db.items[id]) : '選擇物品'}</span><span aria-hidden="true">›</span></button>
+        ${id ? `<div class="prices">${q('NQ', p && p.nq)}${q('HQ', p && p.hq)}</div>` : ''}
+        ${id && db.recipes[id] ? `<button type="button" class="toggle" data-open="${key}" aria-expanded="${isOpen}">${isOpen ? '▾ 收合素材' : '▸ 展開素材'}</button>` : ''}
+        ${id && isOpen ? `<div class="legend"><span class="cat0"><i></i>成品素材</span><span class="cat1"><i></i>半成品素材</span><span class="cat2"><i></i>基礎素材</span></div>${treeHtml(result.detail, j, id, key)}` : ''}
+      </article>`;
+    }).join('');
+  }
+
+  function renderList() {
+    const rows = result[state.mode];
+    const groups = new Map();
+    rows.forEach((r) => {
+      const k = state.group === 'source' ? (r.source || '無價格') : (r.world || (r.source === 'NPC' ? 'NPC 商店' : r.source || '無價格'));
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(r);
+    });
+    const sum = (rs) => rs.reduce((s, r) => s + (r.total || 0), 0);
+    const last = (k) => (k === '自製' || k === '無價格' ? 1 : 0);
+    $('mode-note').textContent = NOTES[state.mode] + (state.mode === 'buy' && rows.length ? ` 合計約 ${gil(sum(rows))} Gil。` : '');
+    $('list').innerHTML = rows.length ? [...groups].sort((a, b) => last(a[0]) - last(b[0]) || b[1].length - a[1].length).map(([k, rs]) =>
+      `<div class="grp"><h3><span>${esc(k)}（${rs.length}）</span><span class="num">${gil(sum(rs))}</span></h3>${rs.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant')).map(rowHtml).join('')}</div>`).join('')
+      : '<p class="note">選好物品後，這裡會列出需要的材料。</p>';
+    document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === state.mode));
+    $('group').value = state.group;
+  }
+
+  function render() {
+    result = Engine.compute(db, targets(), prices);
+    $('slots').innerHTML = state.slots.map((s, i) => `<button type="button" data-slot="${i}" aria-pressed="${i === state.slot}" aria-label="工作區 ${i + 1}">${i + 1}</button>`).join('');
+    renderStatus(); renderJobs(); renderList();
+  }
+
+  function renderOptions() {
+    const word = $('search').value.trim().toLowerCase().replace(/\s+/g, '');
+    const ids = options[picking].filter((id) => db.items[id].toLowerCase().replace(/\s+/g, '').includes(word)).sort((a, b) => (state.desc ? b - a : a - b));
+    $('order').textContent = state.desc ? '新→舊' : '舊→新';
+    $('options').innerHTML = ids.slice(0, 200).map((id) => `<button type="button" class="row" data-choose="${id}"><span>${esc(db.items[id])}</span><span class="sub">#${id}</span></button>`).join('')
+      + (ids.length > 200 ? `<p class="note" style="padding:0 16px">還有 ${ids.length - 200} 項，請輸入名稱縮小範圍。</p>` : '')
+      + (ids.length ? '' : '<p class="note" style="padding:0 16px">找不到符合的物品。</p>');
+    $('options').scrollTop = 0;
+  }
+
+  function showInfo(id) {
+    const p = prices[id];
+    const c = result.cost[id] || {};
+    const list = (title, rows) => (rows.length ? `<h3>${title}（${rows.length}）</h3><ul>${rows.map((r) => `<li>${r}</li>`).join('')}</ul>` : '');
+    const xy = (x, y) => (x || y ? `（${esc(x || '-')}, ${esc(y || '-')}）` : '');
+    const vendors = (db.vendor[id] || []).map(([s, price]) => {
+      const [type, npc, title, place, x, y] = db.shops[s];
+      return `<strong>${esc(npc || '未知商人')}</strong> ${esc(title)}<span class="sub">${esc(place)}${xy(x, y)} ${typeof price === 'number' ? gil(price) + ' Gil' : esc(price)}${type === 'GilShop' ? '' : '・兌換'}</span>`;
+    });
+    const gather = (db.gather[id] || []).map(([type, job, place, x, y]) => `<strong>${esc(job)}</strong> ${esc(type)}<span class="sub">${esc(place)}${xy(x, y)}</span>`);
+    const line = (label, v) => `<li>${label}：${v ? `<strong>${gil(v[0])}</strong> ${esc(v[1])}` : '無'}</li>`;
+    $('info-title').textContent = db.items[id];
+    $('info-body').innerHTML = `<button type="button" data-copy="${esc(db.items[id])}">複製名稱</button>
+      <h3>價格</h3><ul><li>最便宜的取得方式：${chip(c.source)} <strong>${gil(c.cost)}</strong></li>${line('NQ 最低', p && p.nq)}${line('HQ 最低', p && p.hq)}
+      ${p && p.up ? `<li>市場資料回報時間：${new Date(p.up).toLocaleString('zh-TW', { hour12: false })}</li>` : ''}</ul>
+      ${list('商店', vendors)}${list('採集', gather)}`;
+    $('info').showModal();
+  }
+
+  document.addEventListener('click', async (e) => {
+    if (e.target.tagName === 'DIALOG') { e.target.close(); return; }
+    const b = e.target.closest('button');
+    if (!b) return;
+    const d = b.dataset;
+    if ('close' in d) b.closest('dialog').close();
+    else if (d.slot) { state.slot = Number(d.slot); persist(); render(); updatePrices(false); }
+    else if (d.mode) { state.mode = d.mode; persist(); renderList(); }
+    else if (d.open) { if (!open.delete(d.open)) open.add(d.open); renderJobs(); const el = document.querySelector(`[data-open="${d.open}"]`); if (el) el.focus({ preventScroll: true }); }
+    else if (d.info) showInfo(Number(d.info));
+    else if (d.pick) { picking = Number(d.pick); $('picker-title').textContent = db.jobs[picking]; $('search').value = ''; $('picker').showModal(); renderOptions(); }
+    else if (d.choose || b.id === 'clear') { current()[picking] = Number(d.choose || 0); persist(); $('picker').close(); render(); updatePrices(false); }
+    else if (b.id === 'order') { state.desc = !state.desc; persist(); renderOptions(); }
+    else if (b.id === 'refresh') updatePrices(true);
+    else if (d.copy) {
+      try { await navigator.clipboard.writeText(d.copy); b.textContent = '已複製'; } catch { b.textContent = '無法複製，請長按名稱'; }
+    }
+  });
+  $('search').addEventListener('input', renderOptions);
+  $('group').addEventListener('change', (e) => { state.group = e.target.value; persist(); renderList(); });
+  start();
+})();
