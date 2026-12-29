@@ -35,7 +35,7 @@
       setStatus('資料檔載入失敗，請重新整理頁面。', true);
       return;
     }
-    Recipes.init({ db, prices: () => prices, load, save, esc, gil, chip });
+    Recipes.init({ db, prices: () => prices, load, save, esc, gil, chip, toast, changed: () => { render(); updatePrices(false); } });
     nameToId = {};
     Object.keys(db.items).forEach((id) => { nameToId[db.items[id]] = Number(id); });
     options = db.jobs.map((_, j) => (j < 8 ? [] : db.gatherJobs[j - 8]));
@@ -190,7 +190,7 @@
     $('info').showModal();
   }
 
-  // 分享連結：#prov=工作區.物品id,… 或 #sub=方案…，只帶清單，不帶價格。
+  // 分享連結：#prov=工作區.物品id,… 或 #sub=方案…、#list=製作清單，只帶清單，不帶價格。
   let shared = null;
   async function share() {
     const hash = state.view === 'sub' ? '#sub=' + Submarine.encode() : state.view === 'rec' ? Recipes.encode() : `#prov=${state.slot + 1}.${current().join(',')}`;
@@ -208,10 +208,12 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3500);
   }
   function readShared() {
-    const [, kind, body] = location.hash.match(/^#(prov|sub)=([\w.,:;-]+)$/) || [];
+    const [, kind, body] = location.hash.match(/^#(prov|sub|list)=([\w.,:;-]+)$/) || [];
     if (!kind) return;
     history.replaceState(null, '', location.pathname + location.search);
-    if (kind === 'sub') {
+    if (kind === 'list') {
+      shared = Recipes.decode(body);
+    } else if (kind === 'sub') {
       shared = Submarine.decode(body);
     } else {
       const [slot, list = ''] = body.split('.');
@@ -223,7 +225,7 @@
       }
     }
     if (!shared) { toast('這個分享連結不完整，沒有帶入清單。'); return; }
-    shared.view = kind;
+    shared.view = shared.view || kind;
     if (shared.same || shared.empty) { applyShared(); return; }
     $('import-text').textContent = `要用分享的清單取代這台裝置的「${shared.label}」嗎？`;
     $('import').showModal();
@@ -236,7 +238,7 @@
     if (!b) return;
     const d = b.dataset;
     if ('close' in d) b.closest('dialog').close();
-    else if (d.view) { if (/^#item=/.test(location.hash)) { history.replaceState(null, '', location.pathname + location.search); Recipes.route(); } state.view = d.view; persist(); scrollTo(0, 0); render(); updatePrices(false); }
+    else if (d.view) { if (/^#(item=|cart$)/.test(location.hash)) { history.replaceState(null, '', location.pathname + location.search); Recipes.route(); } state.view = d.view; persist(); scrollTo(0, 0); render(); updatePrices(false); }
     else if ('share' in d) share();
     else if (b.id === 'import-ok') { applyShared(); $('import').close(); render(); updatePrices(false); }
     else if (Recipes.click(d)) { /* 由配方頁處理 */ }

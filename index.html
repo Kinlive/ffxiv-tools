@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>FFXIV 籌備物資、配方查詢與潛艇製作</title>
-<link rel="stylesheet" href="./style.css?v=20261229b">
+<link rel="stylesheet" href="./style.css?v=20261229c">
 </head>
 <body>
 <header class="top">
@@ -40,6 +40,7 @@
   </section>
 </main>
 <main id="view-rec" hidden>
+  <div class="bar"><div id="r-tabs" class="seg" role="group" aria-label="配方查詢功能"></div></div>
   <section id="r-browse" aria-label="配方清單">
     <input id="r-word" type="search" placeholder="搜尋成品名稱" autocomplete="off" aria-label="搜尋成品名稱">
     <div class="filters">
@@ -50,9 +51,21 @@
     <p id="r-count" class="note" role="status"></p>
     <div id="r-list" class="card"></div>
   </section>
-  <section aria-label="配方內容">
+  <section id="r-show" aria-label="配方內容">
     <div id="r-detail"></div>
   </section>
+  <section id="c-left" aria-labelledby="h-cart">
+    <div class="list-head"><h2 id="h-cart">要做的成品</h2><span class="c-tools"><button type="button" id="c-clear" data-rclear>清空</button><button type="button" id="c-share" data-share>分享</button></span></div>
+    <div id="c-items"></div>
+    <div id="c-sum"></div>
+  </section>
+  <section id="c-mats" aria-labelledby="h-mats">
+    <div class="list-head"><h2 id="h-mats">一起收集的材料</h2><button type="button" id="c-reset" data-rreset>已有歸零</button></div>
+    <div id="c-stage" class="seg" role="group" aria-label="材料階段"></div>
+    <p id="c-note" class="note"></p>
+    <div id="c-list"></div>
+  </section>
+  <button type="button" id="r-dock" class="primary" data-rtab="cart" hidden></button>
 </main>
 <main id="view-sub" hidden>
   <div class="bar"><div id="plans" class="seg" role="group" aria-label="潛艇方案"></div><button type="button" data-share>分享</button></div>
@@ -91,9 +104,9 @@
   <div class="dlg-head"><h2 id="info-title"></h2><button type="button" data-close aria-label="關閉">✕</button></div>
   <div id="info-body"></div>
 </dialog>
-<script src="./engine.js?v=20261229b"></script>
-<script src="./submarine.js?v=20261229b"></script>
-<script src="./recipes.js?v=20261229b"></script>
-<script src="./app.js?v=20261229b"></script>
+<script src="./engine.js?v=20261229c"></script>
+<script src="./submarine.js?v=20261229c"></script>
+<script src="./recipes.js?v=20261229c"></script>
+<script src="./app.js?v=20261229c"></script>
 </body>
 </html>
