@@ -72,15 +72,21 @@
     }
   }
 
+  // 正在查的物品不重複查；它們的價格回來時，原本那次查詢會更新畫面。
+  const asking = new Set();
+  const COOLDOWN_MS = 5000;
+  let coolUntil = 0;
   async function updatePrices(force) {
     const now = Date.now();
-    const need = Engine.closure(db, wanted()).filter((id) => force || !prices[id] || now - prices[id].t > FRESH_MS);
+    const need = Engine.closure(db, wanted()).filter((id) => !asking.has(id) && (force || !prices[id] || now - prices[id].t > FRESH_MS));
     if (!need.length) { render(); return; }
     const batches = [];
     for (let i = 0; i < need.length; i += 100) batches.push(need.slice(i, i + 100));
+    need.forEach((id) => asking.add(id));
     busy += 1; failed = ''; render();
     const done = await Promise.allSettled(batches.map(async (ids) => {
-      const items = await fetchBatch(ids);
+      let items;
+      try { items = await fetchBatch(ids); } finally { ids.forEach((id) => asking.delete(id)); }
       ids.forEach((id) => {
         const it = items[id];
         prices[id] = Object.assign(Engine.summarize(it && it.listings, it && it.lastUploadTime), { t: Date.now() });
@@ -96,7 +102,7 @@
   function setStatus(text, err) { $('status').textContent = text; $('status').className = err ? 'err' : ''; }
 
   function renderStatus() {
-    $('refresh').disabled = busy > 0;
+    $('refresh').disabled = busy > 0 || Date.now() < coolUntil;
     if (busy) return setStatus('更新價格中…');
     if (failed) return setStatus(failed, true);
     const ids = Engine.closure(db, wanted()).filter((id) => prices[id]);
@@ -310,7 +316,12 @@
     else if (d.pick) { picking = Number(d.pick); $('picker-title').textContent = db.jobs[picking]; $('search').value = ''; $('picker').showModal(); renderOptions(); }
     else if (d.choose || b.id === 'clear') { current()[picking] = Number(d.choose || 0); persist(); $('picker').close(); render(); updatePrices(false); }
     else if (b.id === 'order') { state.desc = !state.desc; persist(); renderOptions(); }
-    else if (b.id === 'refresh') updatePrices(true);
+    else if (b.id === 'refresh') {
+      if (busy || Date.now() < coolUntil) return;
+      coolUntil = Date.now() + COOLDOWN_MS;
+      setTimeout(renderStatus, COOLDOWN_MS + 50);
+      updatePrices(true);
+    }
     else if (d.copy) {
       try { await navigator.clipboard.writeText(d.copy); b.textContent = '已複製'; } catch { b.textContent = '無法複製，請長按名稱'; }
     }
