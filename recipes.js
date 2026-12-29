@@ -17,10 +17,11 @@ window.Recipes = (() => {
     app = context; db = app.db;
     state = Object.assign({ cat: '', job: '', patch: '', word: '' }, app.load('recipe-state', {}));
     cart = Object.assign({ items: [], own: {}, stage: 'buy' }, app.load('recipe-cart', {}));
-    cart.items = cart.items.filter(([id]) => db.recipes[id]);
+    cart.items = (Array.isArray(cart.items) ? cart.items : []).filter((x) => Array.isArray(x) && db.recipes[x[0]]).slice(0, LIMIT).map(([id, n]) => [Number(id), clamp(n)]);
+    cart.own = app.cleanOwn(cart.own);
     mats = Materials.create($('c-list'), { app, own: () => cart.own, prefs: () => cart, save: saveCart, changed: () => render(),
       tops: () => cart.items.map(([id, n]) => { const r = Engine.bestRecipe(db, id, cost); return { id, n, ing: r[2], amount: r[1] }; }),
-      done: (id, n) => { const e = entry(id); if (e[1] > n) e[1] -= n; else cart.items = cart.items.filter((x) => x !== e); } });
+      done: (id, n) => { const e = entry(id); if (e[1] > n) e[1] -= n; else cart.items = cart.items.filter((x) => x !== e); return () => putBack([[id, n]], true); } });
     const inCat = {}, patches = new Set();
     list = Object.keys(db.recipes).map((id) => {
       const rs = db.recipes[id];
@@ -114,6 +115,11 @@ window.Recipes = (() => {
   // 製作清單：多個成品一起算，同一種材料合併成一列。
   const addButton = (id) => `<button type="button" class="add" data-radd="${id}" aria-pressed="${!!entry(id)}" aria-label="${app.esc(db.items[id])}：${entry(id) ? '從製作清單移除' : '加入製作清單'}">${entry(id) ? '✓' : '＋'}</button>`;
   const clamp = (v) => Math.min(MAX, Math.max(1, Math.floor(Number(v)) || 1));
+  // 復原用：把成品放回清單；add 為 true 時數量加回去，否則以目前清單為準。
+  function putBack(items, add) {
+    items.forEach(([id, n]) => { const e = entry(id); if (!e) cart.items.push([id, n]); else if (add) e[1] = clamp(e[1] + n); });
+    saveCart();
+  }
   function setCart(id, n) { const e = entry(id); if (e) e[1] = clamp(n); saveCart(); }
   // 等焦點移到下一格再重畫，才不會打斷連續輸入。
   function later() {
@@ -156,7 +162,11 @@ window.Recipes = (() => {
   function render() { renderTabs(); if (inCart) renderCart(); else { renderList(); renderDetail(); } }
   function setQty(v) { qty = clamp(v); if (entry(picked)) setCart(picked, qty); renderDetail(); }
   function toggle(id) {
-    if (entry(id)) cart.items = cart.items.filter((x) => x[0] !== id);
+    const was = entry(id), at = cart.items.indexOf(was);
+    if (was) {
+      cart.items.splice(at, 1);
+      if (inCart || was[1] > 1) app.toast(`已從製作清單移除「${db.items[id]}」。`, () => { if (!entry(id)) cart.items.splice(at, 0, was); saveCart(); app.changed(); });
+    }
     else if (cart.items.length >= LIMIT) { app.toast(`製作清單最多 ${LIMIT} 種成品。`); return; }
     else cart.items.push([id, id === picked ? qty : 1]);
     saveCart();
@@ -185,8 +195,19 @@ window.Recipes = (() => {
     else if (d.radd) toggle(Number(d.radd));
     else if ('rtab' in d) location.hash = d.rtab;
     else if (d.cstep) { const [id, by] = d.cstep.split(',').map(Number); setCart(id, entry(id)[1] + by); renderCart(); document.querySelector(`[data-cstep="${d.cstep}"]`).focus({ preventScroll: true }); }
-    else if ('rreset' in d) { if (confirm('要把所有材料的「已有」數量歸零嗎？')) { cart.own = {}; saveCart(); renderCart(); } }
-    else if ('rclear' in d) { if (confirm('要清空製作清單和已有數量嗎？')) { cart.items = []; cart.own = {}; saveCart(); render(); } }
+    else if ('rreset' in d) {
+      app.ask('已有歸零', `製作清單裡 ${Object.keys(cart.own).length} 種材料的已有數量會變回 0。要做的成品會保留。`, '歸零', () => {
+        const before = cart.own;
+        cart.own = {}; saveCart(); app.changed();
+        app.toast('製作清單的已有數量已歸零。', () => { cart.own = Object.assign({}, before, cart.own); saveCart(); app.changed(); });
+      });
+    } else if ('rclear' in d) {
+      app.ask('清空製作清單', `${cart.items.length} 種成品和材料的已有數量都會清掉。`, '清空', () => {
+        const before = cart.items, own = cart.own;
+        cart.items = []; cart.own = {}; saveCart(); app.changed();
+        app.toast('製作清單已清空。', () => { putBack(before); cart.own = Object.assign({}, own, cart.own); saveCart(); app.changed(); });
+      });
+    }
     else if ('rback' in d) location.hash = '';
     else if ('more' in d) { shown += PAGE; renderList(); }
     else if (d.rqty) { setQty(qty + Number(d.rqty)); document.querySelector(`[data-rqty="${d.rqty}"]`).focus({ preventScroll: true }); }

@@ -82,9 +82,13 @@ window.Materials = (() => {
       } else if (d.mmake) {
         const m = result.ready.find((r) => (r.top ? 't' : 'm') + r.id === d.mmake);
         if (!m) return;
-        for (let i = 0; i < m.ing.length; i += 2) setOwn(m.ing[i], (ctx.own()[m.ing[i]] || 0) - m.ing[i + 1] * m.readyTimes);
-        if (m.top) { ctx.done(m.id, m.ready); ctx.app.toast(`${m.name} 已完成 ${num(m.ready)} 個，從清單扣除。`); }
-        else { const n = m.readyTimes * m.amount; setOwn(m.id, (ctx.own()[m.id] || 0) + n); ctx.app.toast(`${m.name} 已有增加 ${num(n)} 個。`); }
+        const own = ctx.own();
+        const add = (id, n) => { const v = Math.max(0, (own[id] || 0) + n); if (v) own[id] = v; else delete own[id]; };
+        const each = (sign) => { for (let i = 0; i < m.ing.length; i += 2) add(m.ing[i], sign * m.ing[i + 1] * m.readyTimes); };
+        const made = m.readyTimes * m.amount;
+        each(-1);
+        const back = m.top ? ctx.done(m.id, m.ready) : (add(m.id, made), () => add(m.id, -made));
+        ctx.app.toast(m.top ? `${m.name} 已完成 ${num(m.ready)} 個，從清單扣除。` : `${m.name} 已有增加 ${num(made)} 個。`, () => { back(); each(1); redraw(); });
         redraw('[data-mmake]');
       }
     });

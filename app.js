@@ -30,12 +30,12 @@
       const get = (f) => fetch(f).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
       const [main, sub] = window.PROVISION_DATA ? [window.PROVISION_DATA, window.SUBMARINE_DATA] : await Promise.all([get('./data/provision.json' + VERSION), get('./data/submarine.json' + VERSION)]);
       db = main;
-      Submarine.init({ db, data: sub, prices: () => prices, load, save, esc, gil, chip, toast, changed: () => { render(); updatePrices(false); } });
+      Submarine.init({ db, data: sub, prices: () => prices, load, save, esc, gil, chip, toast, ask, cleanOwn, changed: () => { render(); updatePrices(false); } });
     } catch (e) {
       setStatus('資料檔載入失敗，請重新整理頁面。', true);
       return;
     }
-    Recipes.init({ db, prices: () => prices, load, save, esc, gil, chip, toast, changed: () => { render(); updatePrices(false); } });
+    Recipes.init({ db, prices: () => prices, load, save, esc, gil, chip, toast, ask, cleanOwn, changed: () => { render(); updatePrices(false); } });
     nameToId = {};
     Object.keys(db.items).forEach((id) => { nameToId[db.items[id]] = Number(id); });
     options = db.jobs.map((_, j) => (j < 8 ? [] : db.gatherJobs[j - 8]));
@@ -45,6 +45,13 @@
     $('refresh').disabled = false;
     readShared();
     if (Recipes.route()) state.view = 'rec';
+    try {
+      const before = JSON.parse(sessionStorage.getItem('restored'));
+      sessionStorage.removeItem('restored');
+      if (before) toast('已還原備份。', () => swap(before, true));
+    } catch { /* 沒有還原紀錄 */ }
+    // 請瀏覽器盡量不要自動清掉存檔。
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     render();
     updatePrices(false);
   }
@@ -195,7 +202,7 @@
   // 分享連結：#prov=工作區.物品id,… 或 #sub=方案…、#list=製作清單，只帶清單，不帶價格。
   let shared = null;
   async function share() {
-    const hash = state.view === 'sub' ? '#sub=' + Submarine.encode() : state.view === 'rec' ? Recipes.encode() : `#prov=${state.slot + 1}.${current().join(',')}`;
+    const hash = state.view === 'sub' ? Submarine.encode() : state.view === 'rec' ? Recipes.encode() : `#prov=${state.slot + 1}.${current().join(',')}`;
     const url = location.href.split('#')[0] + hash;
     try {
       if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: document.title, url });
@@ -205,18 +212,61 @@
     }
   }
   let toastTimer;
-  function toast(text) {
-    $('toast').textContent = text; $('toast').hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3500);
+  let undo = null;
+  // 可以復原的動作，提示會多停留一下並附上「復原」。
+  function toast(text, onUndo) {
+    undo = onUndo || null;
+    $('toast-text').textContent = text; $('toast-undo').hidden = !undo; $('toast').hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; undo = null; }, undo ? 10000 : 3500);
+  }
+  let asked = null;
+  function ask(title, text, okLabel, run) {
+    asked = run;
+    $('ask-title').textContent = title; $('ask-text').textContent = text; $('ask-ok').textContent = okLabel;
+    $('ask').showModal();
+  }
+  function cleanOwn(own) {
+    const out = {};
+    Object.entries(own && typeof own === 'object' ? own : {}).forEach(([id, n]) => { const v = Math.floor(Number(n)); if (db.items[id] && v > 0) out[id] = Math.min(999999, v); });
+    return out;
+  }
+
+  // 備份：把這台裝置存的清單匯出成檔案，還原時整份換回來。
+  const KEYS = ['prov-state', 'recipe-cart', 'sub-state'];
+  const snapshot = () => Object.fromEntries(KEYS.map((k) => [k, load(k, null)]).filter(([, v]) => v));
+  function backup() {
+    const a = document.createElement('a'), t = new Date();
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'ffxiv-tools', version: 1, data: snapshot() })], { type: 'application/json' }));
+    a.download = `ffxiv-tools-backup-${t.getFullYear()}${String(t.getMonth() + 1).padStart(2, '0')}${String(t.getDate()).padStart(2, '0')}.json`;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  async function readBackup(file) {
+    let data = null;
+    try {
+      const j = JSON.parse(await file.text()), d = j.app === 'ffxiv-tools' && j.data;
+      const okProv = !d['prov-state'] || (Array.isArray(d['prov-state'].slots) && d['prov-state'].slots.length === db.slots.length && d['prov-state'].slots.every((s) => Array.isArray(s) && s.length === db.jobs.length && s.every((id) => id === 0 || db.items[id])));
+      if (d && okProv && KEYS.some((k) => d[k] && typeof d[k] === 'object')) data = d;
+    } catch { /* 不是備份檔 */ }
+    $('backup').close();
+    if (!data) { toast('這不是這個網頁的備份檔，沒有做任何變更。'); return; }
+    ask('還原備份', '這台裝置上的籌備物資、製作清單和潛艇方案，都會換成備份檔的內容。', '還原', () => swap(data));
+  }
+  // 換掉存檔後重新載入，並把換掉前的內容留著供復原。
+  function swap(data, silent) {
+    const before = snapshot();
+    KEYS.forEach((k) => { if (data[k]) save(k, data[k]); else localStorage.removeItem(k); });
+    try { if (!silent) sessionStorage.setItem('restored', JSON.stringify(before)); } catch { /* 無法復原時仍完成還原 */ }
+    location.reload();
   }
   function readShared() {
-    const [, kind, body] = location.hash.match(/^#(prov|sub|list)=([\w.,:;-]+)$/) || [];
+    const [, kind, body] = location.hash.match(/^#(prov|sub|plan|list)=([\w.,:;%-]+)$/) || [];
     if (!kind) return;
     history.replaceState(null, '', location.pathname + location.search);
     if (kind === 'list') {
       shared = Recipes.decode(body);
-    } else if (kind === 'sub') {
-      shared = Submarine.decode(body);
+    } else if (kind === 'sub' || kind === 'plan') {
+      shared = Submarine.decode(body, kind === 'sub');
     } else {
       const [slot, list = ''] = body.split('.');
       const ids = list.split(',').map(Number);
@@ -228,11 +278,14 @@
     }
     if (!shared) { toast('這個分享連結不完整，沒有帶入清單。'); return; }
     shared.view = shared.view || kind;
-    if (shared.same || shared.empty) { applyShared(); return; }
-    $('import-text').textContent = `要用分享的清單取代這台裝置的「${shared.label}」嗎？`;
+    if (shared.direct || shared.same || shared.empty) { applyShared(); return; }
+    $('import-text').textContent = shared.text || `要用分享的清單取代這台裝置的「${shared.label}」嗎？`;
+    $('import-ok').textContent = shared.ok || '帶入';
+    $('import-alt').hidden = !shared.alt;
+    $('import-alt').textContent = shared.alt ? shared.alt.label : '';
     $('import').showModal();
   }
-  function applyShared() { shared.apply(); state.view = shared.view; shared = null; persist(); }
+  function applyShared(alt) { (alt ? shared.alt : shared).apply(); state.view = shared.view; shared = null; persist(); }
 
   document.addEventListener('click', async (e) => {
     if (e.target.tagName === 'DIALOG') { e.target.close(); return; }
@@ -242,7 +295,12 @@
     if ('close' in d) b.closest('dialog').close();
     else if (d.view) { if (/^#(item=|cart$)/.test(location.hash)) { history.replaceState(null, '', location.pathname + location.search); Recipes.route(); } state.view = d.view; persist(); scrollTo(0, 0); render(); updatePrices(false); }
     else if ('share' in d) share();
-    else if (b.id === 'import-ok') { applyShared(); $('import').close(); render(); updatePrices(false); }
+    else if (b.id === 'toast-undo') { const run = undo; undo = null; $('toast').hidden = true; if (run) run(); }
+    else if (b.id === 'ask-ok') { $('ask').close(); const run = asked; asked = null; if (run) run(); }
+    else if ('backup' in d) $('backup').showModal();
+    else if (b.id === 'backup-save') { backup(); $('backup').close(); toast('已下載備份檔。'); }
+    else if (b.id === 'backup-load') $('backup-file').click();
+    else if (b.id === 'import-ok' || b.id === 'import-alt') { applyShared(b.id === 'import-alt'); $('import').close(); render(); updatePrices(false); }
     else if (Recipes.click(d)) { /* 由配方頁處理 */ }
     else if (Submarine.click(d)) { /* 由潛艇頁處理 */ }
     else if (d.slot) { state.slot = Number(d.slot); persist(); render(); updatePrices(false); }
@@ -257,6 +315,7 @@
       try { await navigator.clipboard.writeText(d.copy); b.textContent = '已複製'; } catch { b.textContent = '無法複製，請長按名稱'; }
     }
   });
+  $('backup-file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) readBackup(f); });
   $('search').addEventListener('input', renderOptions);
   $('group').addEventListener('change', (e) => { state.group = e.target.value; persist(); renderList(); });
   window.addEventListener('hashchange', () => {

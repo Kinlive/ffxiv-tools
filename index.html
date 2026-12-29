@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>FFXIV 籌備物資、配方查詢與潛艇製作</title>
-<link rel="stylesheet" href="./style.css?v=20261229f">
+<link rel="stylesheet" href="./style.css?v=20261229g">
 </head>
 <body>
 <header class="top">
@@ -66,9 +66,9 @@
   <button type="button" id="r-dock" class="primary" data-rtab="cart" hidden></button>
 </main>
 <main id="view-sub" hidden>
-  <div class="bar"><div id="plans" class="seg" role="group" aria-label="潛艇方案"></div><button type="button" data-share>分享</button></div>
+  <div class="bar"><div id="plans" class="seg wrap" role="group" aria-label="潛艇方案"></div></div>
   <section aria-labelledby="h-parts">
-    <h2 id="h-parts">部件</h2>
+    <div class="list-head"><h2 id="h-parts">部件</h2><span class="c-tools"><button type="button" data-planact="manage">管理方案</button><button type="button" data-share>分享</button></span></div>
     <div id="parts"></div>
     <div id="sub-sum"></div>
   </section>
@@ -80,9 +80,37 @@
 <dialog id="import" aria-labelledby="import-title">
   <div class="dlg-head"><h2 id="import-title">帶入分享的清單</h2></div>
   <p id="import-text"></p>
-  <div class="dlg-actions"><button type="button" data-close>取消</button><button type="button" id="import-ok" class="primary">帶入</button></div>
+  <div class="dlg-actions"><button type="button" data-close>取消</button><button type="button" id="import-alt" hidden></button><button type="button" id="import-ok" class="primary">帶入</button></div>
 </dialog>
-<div id="toast" role="status" hidden></div>
+<dialog id="plan-dlg" class="small" aria-labelledby="plan-title">
+  <div class="dlg-head"><h2 id="plan-title"></h2><button type="button" data-close aria-label="關閉">✕</button></div>
+  <div class="dlg-body">
+    <label for="plan-name">方案名稱</label>
+    <input id="plan-name" type="text" maxlength="20" autocomplete="off" enterkeyhint="done">
+    <button type="button" id="plan-save" class="primary" data-planact="save"></button>
+    <button type="button" id="plan-copy" data-planact="copy"></button>
+    <div id="plan-clean">
+      <button type="button" id="plan-reset" data-planact="reset">已有歸零</button>
+      <button type="button" id="plan-del" class="danger" data-planact="delete">刪除方案</button>
+    </div>
+  </div>
+</dialog>
+<dialog id="ask" class="small" aria-labelledby="ask-title">
+  <div class="dlg-head"><h2 id="ask-title"></h2></div>
+  <p id="ask-text"></p>
+  <div class="dlg-actions"><button type="button" data-close autofocus>取消</button><button type="button" id="ask-ok" class="danger"></button></div>
+</dialog>
+<dialog id="backup" class="small" aria-labelledby="backup-title">
+  <div class="dlg-head"><h2 id="backup-title">備份與還原</h2><button type="button" data-close aria-label="關閉">✕</button></div>
+  <div class="dlg-body">
+    <p>清單和已有數量只存在這台裝置的瀏覽器。清除瀏覽資料，或很久沒開這個網頁，都可能讓它們消失。</p>
+    <button type="button" id="backup-save" class="primary">下載備份檔</button>
+    <button type="button" id="backup-load">從備份檔還原</button>
+    <input id="backup-file" type="file" accept=".json,application/json" hidden>
+  </div>
+</dialog>
+<footer><button type="button" data-backup>備份與還原</button></footer>
+<div id="toast" role="status" hidden><span id="toast-text"></span><button type="button" id="toast-undo" hidden>復原</button></div>
 <dialog id="picker" aria-labelledby="picker-title">
   <div class="dlg-head"><h2 id="picker-title"></h2><button type="button" data-close aria-label="關閉">✕</button></div>
   <div class="picker-tools">
@@ -95,10 +123,10 @@
   <div class="dlg-head"><h2 id="info-title"></h2><button type="button" data-close aria-label="關閉">✕</button></div>
   <div id="info-body"></div>
 </dialog>
-<script src="./engine.js?v=20261229f"></script>
-<script src="./materials.js?v=20261229f"></script>
-<script src="./submarine.js?v=20261229f"></script>
-<script src="./recipes.js?v=20261229f"></script>
-<script src="./app.js?v=20261229f"></script>
+<script src="./engine.js?v=20261229g"></script>
+<script src="./materials.js?v=20261229g"></script>
+<script src="./submarine.js?v=20261229g"></script>
+<script src="./recipes.js?v=20261229g"></script>
+<script src="./app.js?v=20261229g"></script>
 </body>
 </html>
